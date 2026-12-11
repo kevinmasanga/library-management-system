@@ -79,7 +79,7 @@ async function cancelReservation(currentUser, reservationId) {
   }
   assertCanAccess(reservation, currentUser);
 
-  if (!['waiting', 'ready'].includes(reservation.status)) {
+  if (reservation.status !== 'waiting') {
     throw new ApiError(409, `A ${reservation.status} reservation cannot be cancelled`);
   }
 

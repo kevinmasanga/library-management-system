@@ -2,11 +2,11 @@ const pool = require('../config/database');
 
 // Data access for the reservations module. All SQL for reservations lives in this file.
 //
-// TEMPORARY DATABASE ASSUMPTIONS (the database team has not published the final schema).
-// If the real names differ, change them here only:
-//   reservations(id, book_id, member_id, status, reserved_at, expires_at)
-//   books(id, available_copies)
-// status is one of: waiting, ready, fulfilled, cancelled.
+// Based on database/schema.sql:
+//   reservations(id, book_id, member_id, reserved_at, expires_at, status)
+//   status is one of: waiting, fulfilled, cancelled, expired
+//   books(id, total_copies) - there is NO available_copies column, so availability is
+//   worked out as total_copies minus the loans that have not been returned yet.
 
 // A reservation plus its place in the waiting line for that book.
 // queue_position is only filled in for reservations that are still waiting.
@@ -21,7 +21,10 @@ const SELECT_RESERVATION = `
     CASE WHEN r.status = 'waiting' THEN (
       SELECT COUNT(*)
       FROM reservations q
-      WHERE q.book_id = r.book_id AND q.status = 'waiting' AND q.id <= r.id
+      WHERE q.book_id = r.book_id
+        AND q.status = 'waiting'
+        AND (q.reserved_at < r.reserved_at
+             OR (q.reserved_at = r.reserved_at AND q.id <= r.id))
     ) ELSE NULL END AS queue_position
   FROM reservations r
 `;
@@ -51,7 +54,7 @@ async function findAll({ memberId, status, limit, offset }) {
     values
   );
 
-  return { rows, total };
+  return { rows, total: Number(total) };
 }
 
 async function findById(id) {
@@ -59,30 +62,42 @@ async function findById(id) {
   return rows[0] || null;
 }
 
-// Returns the member's reservation for this book that is still waiting or ready, if any.
+// Returns the member's reservation for this book that is still waiting, if any.
 async function findActiveByBookAndMember(bookId, memberId) {
   const [rows] = await pool.query(
     `SELECT id FROM reservations
-     WHERE book_id = ? AND member_id = ? AND status IN ('waiting', 'ready')
+     WHERE book_id = ? AND member_id = ? AND status = 'waiting'
      LIMIT 1`,
     [bookId, memberId]
   );
   return rows[0] || null;
 }
 
-// Used to check that a book exists and whether a copy can be borrowed right now.
+// Checks that a book exists and works out how many copies can be borrowed right now.
+// CAST(... AS SIGNED) stops MySQL raising an error if the subtraction goes below zero.
 async function findBookAvailability(bookId) {
   const [rows] = await pool.query(
-    'SELECT id, available_copies FROM books WHERE id = ?',
+    `SELECT
+       b.id,
+       CAST(b.total_copies AS SIGNED) - (
+         SELECT COUNT(*) FROM loans l
+         WHERE l.book_id = b.id AND l.returned_at IS NULL
+       ) AS available_copies
+     FROM books b
+     WHERE b.id = ?`,
     [bookId]
   );
-  return rows[0] || null;
+  if (!rows[0]) {
+    return null;
+  }
+  return { id: rows[0].id, available_copies: Number(rows[0].available_copies) };
 }
 
+// Timestamps are stored in UTC, set by the backend (see the schema header).
 async function create({ bookId, memberId }) {
   const [result] = await pool.query(
     `INSERT INTO reservations (book_id, member_id, status, reserved_at)
-     VALUES (?, ?, 'waiting', NOW())`,
+     VALUES (?, ?, 'waiting', UTC_TIMESTAMP(3))`,
     [bookId, memberId]
   );
   return result.insertId;
@@ -91,7 +106,7 @@ async function create({ bookId, memberId }) {
 async function markCancelled(id) {
   const [result] = await pool.query(
     `UPDATE reservations SET status = 'cancelled'
-     WHERE id = ? AND status IN ('waiting', 'ready')`,
+     WHERE id = ? AND status = 'waiting'`,
     [id]
   );
   return result.affectedRows > 0;

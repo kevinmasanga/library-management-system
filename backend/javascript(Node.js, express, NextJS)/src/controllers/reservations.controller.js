@@ -1,21 +1,26 @@
 const ApiError = require('../utils/ApiError');
+const ApiResponse = require('../utils/ApiResponse');
 const asyncHandler = require('../utils/asyncHandler');
 const reservationsService = require('../services/reservations.service');
 const reservationsSchema = require('../schemas/reservations.schema');
 
 // Handles HTTP requests for the reservations module and delegates work to its service.
 //
-// TEMPORARY: validate.middleware.js is still an empty placeholder, so input is checked here
-// with the Joi schemas. When the shared middleware is ready, remove validateInput() and let
-// the route middleware do this step.
+// The POST body is validated by the shared validate.middleware.js (see the routes file).
+// That middleware only checks the body, so URL params and query values are checked here,
+// and failures use the same format: 422, "Validation failed" and a { field, message } list.
 //
-// ASSUMPTION: the auth middleware (not written yet) puts the verified token's user on
-// request.user as { id, role }. Confirm the name with the auth team.
+// ASSUMPTION: the auth middleware puts the verified token's user on request.user
+// as { id, role }. Confirm the name with the auth team.
 
-function validateInput(schema, input) {
+function validateInput(schema, input, fallbackField) {
   const { value, error } = schema.validate(input, { abortEarly: false });
   if (error) {
-    throw new ApiError(400, error.details.map((detail) => detail.message).join('; '));
+    const errors = error.details.map((detail) => ({
+      field: detail.path.join('.') || fallbackField,
+      message: detail.message.replace(/^"[^"]+" /, ''),
+    }));
+    throw new ApiError(422, 'Validation failed', errors);
   }
   return value;
 }
@@ -30,16 +35,13 @@ function getCurrentUser(request) {
 // GET /reservations
 const listReservations = asyncHandler(async (request, response) => {
   const currentUser = getCurrentUser(request);
-  const query = validateInput(reservationsSchema.listReservationsQuery, request.query);
+  const query = validateInput(reservationsSchema.listReservationsQuery, request.query, 'query');
 
   const { data, meta } = await reservationsService.listReservations(currentUser, query);
 
-  response.status(200).json({
-    success: true,
-    message: 'Reservations retrieved successfully',
-    data,
-    meta,
-  });
+  response
+    .status(200)
+    .json(ApiResponse.paginated(data, meta, 'Reservations retrieved successfully'));
 });
 
 // GET /reservations/{reservation_id}
@@ -47,30 +49,27 @@ const getReservation = asyncHandler(async (request, response) => {
   const currentUser = getCurrentUser(request);
   const { reservation_id: reservationId } = validateInput(
     reservationsSchema.reservationIdParams,
-    request.params
+    request.params,
+    'reservation_id'
   );
 
   const reservation = await reservationsService.getReservation(currentUser, reservationId);
 
-  response.status(200).json({
-    success: true,
-    message: 'Reservation retrieved successfully',
-    data: reservation,
-  });
+  response
+    .status(200)
+    .json(ApiResponse.success(reservation, 'Reservation retrieved successfully'));
 });
 
 // POST /reservations
 const createReservation = asyncHandler(async (request, response) => {
   const currentUser = getCurrentUser(request);
-  const body = validateInput(reservationsSchema.createReservationBody, request.body);
 
-  const reservation = await reservationsService.createReservation(currentUser, body);
+  // request.body was already validated and cleaned by validate.middleware.js
+  const reservation = await reservationsService.createReservation(currentUser, request.body);
 
-  response.status(201).json({
-    success: true,
-    message: 'Reservation created successfully',
-    data: reservation,
-  });
+  response
+    .status(201)
+    .json(ApiResponse.success(reservation, 'Reservation created successfully'));
 });
 
 // DELETE /reservations/{reservation_id}
@@ -78,7 +77,8 @@ const cancelReservation = asyncHandler(async (request, response) => {
   const currentUser = getCurrentUser(request);
   const { reservation_id: reservationId } = validateInput(
     reservationsSchema.reservationIdParams,
-    request.params
+    request.params,
+    'reservation_id'
   );
 
   await reservationsService.cancelReservation(currentUser, reservationId);
