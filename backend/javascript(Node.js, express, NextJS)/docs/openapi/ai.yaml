@@ -80,8 +80,6 @@ paths:
                             items:
                               $ref: '#/components/schemas/BookRecommendation'
 
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -90,8 +88,6 @@ paths:
           $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/ValidationError'
-        '503':
-          $ref: '#/components/responses/AIServiceUnavailable'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -153,36 +149,36 @@ paths:
           content:
             application/json:
               schema:
-                allOf:
-                  - $ref: '#/components/schemas/SuccessResponse'
-                  - type: object
-                    properties:
-                      data:
-                        type: object
-                        properties:
-                          query:
-                            type: string
-                          results:
-                            type: array
-                            items:
-                              $ref: '#/components/schemas/BookSearchResult'
-                      meta:
-                        $ref: '#/components/schemas/PaginationMeta'
+                type: object
+                required:
+                  - success
+                  - message
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: Books retrieved successfully
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/BookSearchResult'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
 
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
-          description: No matching books found.
+          description: Requested category was not found.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
           $ref: '#/components/responses/ValidationError'
-        '503':
-          $ref: '#/components/responses/AIServiceUnavailable'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -235,8 +231,6 @@ paths:
                       data:
                         $ref: '#/components/schemas/DemandForecast'
 
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -249,8 +243,6 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
           $ref: '#/components/responses/ValidationError'
-        '503':
-          $ref: '#/components/responses/AIServiceUnavailable'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -293,12 +285,16 @@ paths:
                       data:
                         $ref: '#/components/schemas/CategorizeResponse'
 
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No library categories are available.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '422':
           $ref: '#/components/responses/ValidationError'
         '503':
@@ -344,8 +340,6 @@ paths:
                       data:
                         $ref: '#/components/schemas/ChatResponse'
 
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '422':
@@ -458,7 +452,7 @@ components:
       required:
         - book_id
         - title
-        - relevance_score
+        - recommendation_score
         - reason
       properties:
         book_id:
@@ -471,20 +465,17 @@ components:
           type: string
           example: "9780134076423"
         authors:
-          type: array
-          items:
-            type: string
-          example:
-            - John Doe
+          type: string
+          nullable: true
+          example: John Doe
         category:
           type: string
           example: Computer Science
-        relevance_score:
+        recommendation_score:
           type: number
           format: float
           minimum: 0
-          maximum: 1
-          example: 0.94
+          example: 8
         reason:
           type: string
           example: Recommended based on your previous borrowing history.
@@ -498,7 +489,6 @@ components:
       required:
         - book_id
         - title
-        - relevance_score
       properties:
         book_id:
           type: integer
@@ -510,18 +500,11 @@ components:
           type: string
           example: "9780136042594"
         authors:
-          type: array
-          items:
-            type: string
+          type: string
+          nullable: true
         category:
           type: string
           example: Computer Science
-        relevance_score:
-          type: number
-          format: float
-          minimum: 0
-          maximum: 1
-          example: 0.97
         available_copies:
           type: integer
           minimum: 0
@@ -531,54 +514,51 @@ components:
       type: object
       required:
         - forecast_days
-        - generated_at
-        - predictions
+        - forecasted_borrowings
+        - average_daily_borrowings
+        - trend
+        - historical_data
       properties:
         category_id:
           type: integer
           nullable: true
           example: 3
-        category_name:
-          type: string
-          nullable: true
-          example: Computer Science
         forecast_days:
           type: integer
           example: 30
-        generated_at:
+        forecasted_borrowings:
+          type: number
+          format: float
+          minimum: 0
+          example: 35
+        average_daily_borrowings:
+          type: number
+          format: float
+          minimum: 0
+          example: 1.17
+        trend:
           type: string
-          format: date-time
-          example: "2026-12-11T10:30:00Z"
-        predictions:
+          enum:
+            - increasing
+            - decreasing
+            - stable
+            - insufficient_data
+        historical_data:
           type: array
           items:
             type: object
             required:
-              - period_start
-              - period_end
-              - predicted_demand
+              - borrowing_date
+              - total_borrowings
             properties:
-              period_start:
+              borrowing_date:
                 type: string
                 format: date
                 example: "2026-12-12"
-              period_end:
-                type: string
-                format: date
-                example: "2026-12-18"
-              predicted_demand:
+              total_borrowings:
                 type: integer
                 minimum: 0
-                example: 35
-              confidence_score:
-                type: number
-                format: float
-                minimum: 0
-                maximum: 1
-                example: 0.87
-        methodology:
-          type: string
-          example: Historical borrowing activity analysis
+                example: 4
 
     CategorizeRequest:
       type: object
@@ -606,12 +586,12 @@ components:
           example: Stuart Russell
       additionalProperties: false
 
-    CategorySuggestion:
+    CategorizeResponse:
       type: object
       required:
         - category_id
         - category_name
-        - confidence_score
+        - confidence
         - reason
       properties:
         category_id:
@@ -620,30 +600,16 @@ components:
         category_name:
           type: string
           example: Computer Science
-        confidence_score:
+        confidence:
           type: number
           format: float
+          nullable: true
           minimum: 0
           maximum: 1
           example: 0.96
         reason:
           type: string
           example: The book focuses on artificial intelligence and machine learning.
-
-    CategorizeResponse:
-      type: object
-      required:
-        - suggestions
-        - applied
-      properties:
-        suggestions:
-          type: array
-          items:
-            $ref: '#/components/schemas/CategorySuggestion'
-        applied:
-          type: boolean
-          example: false
-          description: AI suggestions are never automatically applied.
 
     ChatRequest:
       type: object
@@ -668,21 +634,18 @@ components:
       type: object
       required:
         - conversation_id
-        - reply
+        - message
       properties:
         conversation_id:
           type: string
           format: uuid
+          nullable: true
           example: 550e8400-e29b-41d4-a716-446655440000
-        reply:
+        message:
           type: string
           example: >
             You can reserve a book through the library reservation
             service when the book is currently unavailable.
-        suggested_books:
-          type: array
-          items:
-            $ref: '#/components/schemas/BookSearchResult'
 
   # ------------------------------------------
   # REUSABLE ERROR RESPONSES

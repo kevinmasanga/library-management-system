@@ -3,7 +3,7 @@ const pool = require('../config/database');
 
 async function getMemberById(memberId) {
   const [rows] = await pool.execute(
-    `SELECT id, reg_no, full_name, email, phone, member_type, is_active
+    `SELECT id
      FROM members
      WHERE id = ?`,
     [memberId]
@@ -41,29 +41,51 @@ async function getBooks(filters = {}) {
   const {
     categoryId,
     searchTerm,
+    searchTerms,
+    availableOnly = false,
     limit = 50,
     offset = 0,
   } = filters;
 
   const conditions = [];
   const params = [];
+  const normalizedSearchTerms = (
+    Array.isArray(searchTerms)
+      ? searchTerms
+      : searchTerm
+        ? [searchTerm]
+        : []
+  ).filter((term) => typeof term === 'string' && term.trim());
 
   if (categoryId) {
     conditions.push('b.category_id = ?');
     params.push(categoryId);
   }
 
-  if (searchTerm) {
-    conditions.push(
-      '(b.title LIKE ? OR b.description LIKE ? OR a.name LIKE ?)'
+  if (normalizedSearchTerms.length > 0) {
+    const termConditions = normalizedSearchTerms.map(
+      () => '(b.title LIKE ? OR b.description LIKE ? OR a.name LIKE ?)'
     );
 
-    const term = `%${searchTerm}%`;
-    params.push(term, term, term);
+    conditions.push(`(${termConditions.join(' OR ')})`);
+
+    normalizedSearchTerms.forEach((term) => {
+      const pattern = `%${term.trim()}%`;
+      params.push(pattern, pattern, pattern);
+    });
   }
 
   const whereClause = conditions.length
     ? `WHERE ${conditions.join(' AND ')}`
+    : '';
+  const havingClause = availableOnly
+    ? `HAVING (
+        b.total_copies - COUNT(
+          DISTINCT CASE
+            WHEN l.returned_at IS NULL THEN l.id
+          END
+        )
+      ) > 0`
     : '';
 
   const [rows] = await pool.execute(
@@ -95,6 +117,7 @@ async function getBooks(filters = {}) {
        b.id, b.isbn, b.title, b.description,
        b.publisher, b.published_year,
        b.category_id, c.name, b.total_copies
+     ${havingClause}
      ORDER BY b.title ASC
      LIMIT ? OFFSET ?`,
     [...params, limit, offset]
@@ -104,23 +127,50 @@ async function getBooks(filters = {}) {
 }
 
 async function getBookCount(filters = {}) {
-  const { categoryId, searchTerm } = filters;
+  const {
+    categoryId,
+    searchTerm,
+    searchTerms,
+    availableOnly = false,
+  } = filters;
 
   const conditions = [];
   const params = [];
+  const normalizedSearchTerms = (
+    Array.isArray(searchTerms)
+      ? searchTerms
+      : searchTerm
+        ? [searchTerm]
+        : []
+  ).filter((term) => typeof term === 'string' && term.trim());
 
   if (categoryId) {
     conditions.push('b.category_id = ?');
     params.push(categoryId);
   }
 
-  if (searchTerm) {
-    conditions.push(
-      '(b.title LIKE ? OR b.description LIKE ? OR a.name LIKE ?)'
+  if (normalizedSearchTerms.length > 0) {
+    const termConditions = normalizedSearchTerms.map(
+      () => '(b.title LIKE ? OR b.description LIKE ? OR a.name LIKE ?)'
     );
 
-    const term = `%${searchTerm}%`;
-    params.push(term, term, term);
+    conditions.push(`(${termConditions.join(' OR ')})`);
+
+    normalizedSearchTerms.forEach((term) => {
+      const pattern = `%${term.trim()}%`;
+      params.push(pattern, pattern, pattern);
+    });
+  }
+
+  if (availableOnly) {
+    conditions.push(
+      `(b.total_copies - (
+        SELECT COUNT(*)
+        FROM loans l
+        WHERE l.book_id = b.id
+          AND l.returned_at IS NULL
+      )) > 0`
+    );
   }
 
   const whereClause = conditions.length
@@ -165,9 +215,14 @@ async function getBorrowingStatistics(categoryId, forecastDays) {
     params.push(categoryId);
   }
 
-  const whereClause = conditions.length
-    ? `WHERE ${conditions.join(' AND ')}`
-    : '';
+  conditions.push(
+    `l.borrowed_at >= DATE_SUB(
+       UTC_TIMESTAMP(),
+       INTERVAL 12 MONTH
+     )`
+  );
+
+  const whereClause = `WHERE ${conditions.join(' AND ')}`;
 
   const [rows] = await pool.execute(
     `SELECT
@@ -176,10 +231,6 @@ async function getBorrowingStatistics(categoryId, forecastDays) {
      FROM loans l
      INNER JOIN books b ON b.id = l.book_id
      ${whereClause}
-     AND l.borrowed_at >= DATE_SUB(
-       UTC_TIMESTAMP(),
-       INTERVAL 12 MONTH
-     )
      GROUP BY DATE(l.borrowed_at)
      ORDER BY borrowing_date ASC`,
     params
