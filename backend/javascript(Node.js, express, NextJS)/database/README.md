@@ -142,14 +142,28 @@ Never commit `.env` to GitHub. The committed `.env.example` should contain place
 - Do not store credentials or secrets in source-controlled files.
 - Database migrations and seed data are not currently included.
 
-## 10. Files
+## 10. Add Sample Data
+
+After importing the schema, add the sample catalogue:
+
+```bash
+mysql -u library_api -p library_management < database/seed.sql
+```
+
+The seed adds 10 categories, 10 authors, 10 books, and their author links. It is
+safe to run repeatedly because existing records are updated rather than duplicated.
+
+## 11. Files
 
 ```text
 database/
 ├── README.md
-└── schema.sql
+├── schema.sql
+└── seed.sql
 ```
 
 `schema.sql` contains the database structure.
+
+`seed.sql` contains sample catalogue data.
 
 `README.md` documents setup and integration conventions.

@@ -7,8 +7,19 @@ const requestLoggerMiddleware = require('./middlewares/request-logger.middleware
 const errorMiddleware = require('./middlewares/error.middleware');
 const notFoundMiddleware = require('./middlewares/not-found.middleware');
 
-const app = express();
+const aiRoutes = require('./routes/ai.routes');
+const authRoutes = require('./routes/auth.routes');
+const booksRoutes = require('./routes/books.routes');
+const finesRoutes = require('./routes/fines.routes');
+const integrationsRoutes = require('./routes/integrations.routes');
+const loansRoutes = require('./routes/loans.routes');
+const membersRoutes = require('./routes/members.routes');
+const notificationsRoutes = require('./routes/notifications.routes');
+const reservationsRoutes = require('./routes/reservations.routes');
 
+const app = express();
+const apiRouter = express.Router();
+ 
 // Global middleware
 app.use(requestLoggerMiddleware);
 app.use(helmet());
@@ -51,6 +62,18 @@ app.get('/health/ready', async (_request, response) => {
     });
   }
 });
+
+apiRouter.use('/ai', aiRoutes);
+apiRouter.use('/auth', authRoutes);
+apiRouter.use('/books', booksRoutes);
+apiRouter.use('/fines', finesRoutes);
+apiRouter.use('/integrations', integrationsRoutes);
+apiRouter.use('/loans', loansRoutes);
+apiRouter.use('/members', membersRoutes);
+apiRouter.use('/notifications', notificationsRoutes);
+apiRouter.use('/reservations', reservationsRoutes);
+
+app.use('/v1', apiRouter);
 
 // Error handling
 app.use(notFoundMiddleware);
